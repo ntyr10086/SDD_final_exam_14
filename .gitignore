@@ -11,3 +11,6 @@ __pycache__/
 .venv/
 venv/
 .gradio/
+
+# CD 產生的網站
+_site/

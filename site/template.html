@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI 宿舍報修系統</title>
+<style>
+  :root { color-scheme: light; --ink: #22302b; --muted: #5d6b65; --line: #d5ddd8; --accent: #1f6b4f; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #f5f7f5; color: var(--ink); font: 16px/1.7 "Noto Sans TC", "Microsoft JhengHei", "PingFang TC", sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 32px 16px 48px; }
+  h1 { font-size: 1.8rem; margin: 0 0 8px; }
+  h2 { font-size: 1.2rem; margin: 0 0 12px; }
+  .note, footer { color: var(--muted); font-size: .9rem; }
+  section { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 20px; margin: 20px 0; }
+  label { display: block; margin-bottom: 4px; }
+  textarea, input, select { width: 100%; font: inherit; color: inherit; background: #fff; padding: 8px 10px; border: 1px solid #8a9891; border-radius: 6px; margin-bottom: 12px; }
+  button { font: inherit; color: #fff; background: var(--accent); border: 0; border-radius: 6px; padding: 8px 20px; cursor: pointer; }
+  button:hover { background: #17533d; }
+  :focus-visible { outline: 3px solid #e0a030; outline-offset: 2px; }
+  .message { min-height: 1.7em; margin: 12px 0 0; font-weight: 600; overflow-wrap: anywhere; }
+  .scroll { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; margin-top: 12px; }
+  th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  td:nth-child(2) { white-space: normal; min-width: 12em; overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<main>
+  <h1>AI 宿舍報修系統</h1>
+  <p class="note">這是靜態展示版：用關鍵字代替 AI 判斷，資料只存在你的瀏覽器，不會上傳。</p>
+
+  <section>
+    <h2>新增報修</h2>
+    <form id="create-form">
+      <label for="description">報修內容</label>
+      <textarea id="description" rows="3" placeholder="例如：A棟三樓走廊的燈不亮了"></textarea>
+      <button>送出報修</button>
+    </form>
+    <p class="message" id="create-message" role="status"></p>
+  </section>
+
+  <section>
+    <h2>查詢報修單</h2>
+    <form id="search-form">
+      <label for="category">類別</label>
+      <select id="category"></select>
+      <button>查詢</button>
+    </form>
+    <p class="message" id="search-message" role="status"></p>
+    <div class="scroll"><table id="table" hidden>
+      <thead><tr><th>單號</th><th>描述</th><th>類別</th><th>緊急程度</th><th>棟別</th><th>狀態</th></tr></thead>
+      <tbody></tbody>
+    </table></div>
+  </section>
+
+  <section>
+    <h2>更新狀態</h2>
+    <form id="update-form">
+      <label for="repair-id">單號</label>
+      <input id="repair-id" type="number" min="1" step="1">
+      <label for="status">新狀態</label>
+      <select id="status"><option value="">請選擇</option></select>
+      <button>更新狀態</button>
+    </form>
+    <p class="message" id="update-message" role="status"></p>
+  </section>
+
+  <footer>目前版本：<span id="version"></span></footer>
+</main>
+
+<script>
+const S = __SETTINGS__;
+const $ = (id) => document.getElementById(id);
+const STORAGE_KEY = "dorm-repairs";
+
+// 資料：存在瀏覽器的 localStorage
+const load = () => JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+const save = (repairs) => localStorage.setItem(STORAGE_KEY, JSON.stringify(repairs));
+
+// 解讀：用關鍵字代替 AI
+function classify(description) {
+  const text = description.replace(/\s/g, "").toLowerCase();
+  const byKeyword = Object.entries(S.keywords).find(([, words]) => words.some((w) => text.includes(w)));
+  return {
+    category: S.categories.find((c) => text.includes(c)) || (byKeyword ? byKeyword[0] : S.unknown),
+    urgency: ["漏水", "停電", "跳電"].some((w) => text.includes(w)) ? S.urgencies[0] : S.defaultUrgency,
+    building: S.buildings.find((b) => text.includes(b.toLowerCase())) || S.unknown,
+  };
+}
+
+// 應用邏輯：訊息與規則和 service.py 相同
+function createRepair(input) {
+  const description = input.trim();
+  if (!description) return "請輸入報修內容。";
+  if ([...description].length > S.maxLength) return `描述太長，請在 ${S.maxLength} 字以內。`;
+  const result = classify(description);
+  if (result.category === S.unknown) return "請說明是什麼問題（例如：水電、網路、家具）。";
+  if (result.building === S.unknown) return "請說明在哪一棟（例如：A棟、B棟）。";
+  const repairs = load();
+  const id = repairs.length + 1;
+  repairs.push({ id, description, ...result, status: S.initialStatus });
+  save(repairs);
+  return `已建立報修單 ${id} 號：${result.building}${result.category}（緊急程度：${result.urgency}）。維修人員將於 24 小時內聯絡。`;
+}
+
+function searchRepairs(category) {
+  return load()
+    .filter((r) => category === S.all || r.category === category)
+    .sort((a, b) => S.urgencies.indexOf(a.urgency) - S.urgencies.indexOf(b.urgency) || a.id - b.id);
+}
+
+function changeStatus(id, status) {
+  if (!id) return "請輸入報修單號。";
+  const repairs = load();
+  const repair = repairs.find((r) => r.id === id);
+  if (!repair) return `找不到 ${id} 號報修單。`;
+  if (!S.statuses.includes(status)) return "請選擇正確的狀態。";
+  if (repair.status === S.doneStatus) return `${id} 號已完成，不能再修改。`;
+  repair.status = status;
+  save(repairs);
+  return `${id} 號狀態已改為 ${status}。`;
+}
+
+// 介面
+function showRepairs() {
+  const repairs = searchRepairs($("category").value);
+  $("search-message").textContent = repairs.length ? "" : "目前沒有符合的報修單。";
+  $("table").hidden = !repairs.length;
+  $("table").tBodies[0].replaceChildren(...repairs.map((r) => {
+    const row = document.createElement("tr");
+    for (const key of ["id", "description", "category", "urgency", "building", "status"]) {
+      row.insertCell().textContent = r[key];
+    }
+    return row;
+  }));
+}
+const onSubmit = (id, action) => $(id).addEventListener("submit", (event) => { event.preventDefault(); action(); });
+
+[S.all, ...S.categories].forEach((c) => $("category").add(new Option(c)));
+S.statuses.forEach((s) => $("status").add(new Option(s)));
+$("version").textContent = S.version;
+onSubmit("create-form", () => { $("create-message").textContent = createRepair($("description").value); showRepairs(); });
+onSubmit("search-form", showRepairs);
+onSubmit("update-form", () => { $("update-message").textContent = changeStatus(Number($("repair-id").value), $("status").value); showRepairs(); });
+showRepairs();
+</script>
+</body>
+</html>
