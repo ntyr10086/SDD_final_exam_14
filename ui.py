@@ -22,6 +22,7 @@ def show_repairs(category):
 
 def build_ui():
     with gr.Blocks(title="AI 宿舍報修系統") as demo:
+        gr.Markdown("使用說明：用一句話描述問題和棟別，系統會自動建立報修單。")
         gr.Markdown("# AI 宿舍報修系統")
 
         gr.Markdown("## 新增報修")
