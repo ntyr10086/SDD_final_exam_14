@@ -35,6 +35,7 @@ def create_repair(description, ask_fn=ai_parser.ask_ai):
     return (
         f"已建立報修單 {repair_id} 號："
         f"{result['building']}{result['category']}（緊急程度：{result['urgency']}）。"
+        "維修人員將於 24 小時內聯絡。"
     )
 
 
